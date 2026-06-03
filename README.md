@@ -92,13 +92,16 @@ python plot_experiment4.py \
 - `fig7_combined.png`: paper-style Figure 7 layout.
 - `fig8_solution_final.png`: initial condition and final-time solution.
 - `fig8_discontinuity_lines.png`: learned discontinuity lines.
-- `fig8_flux_jump.png`: flux jumps along the discontinuity lines.
+- `fig8_flux_jump.png`: paper-style flux jumps along the discontinuity lines.
 - `fig8_combined.png`: paper-style Figure 8 layout.
 
 ## Expected Qualitative Behavior
 
 The loss should decrease. The space-time plot should show the initial shock from
 `x=3/2` and a generated shock associated with the line starting at `x=1/2`.
-The first flux jump should be near zero before shock generation and become
-nonzero later. The second flux jump should be roughly constant because the shock
-starting at `x=3/2` has approximately constant strength.
+The first plotted flux jump should be near zero before shock generation and
+increase later. The second plotted flux jump should be roughly constant because
+the shock starting at `x=3/2` has approximately constant strength. For matching
+the article's Figure 8 orientation, `plot_experiment4.py` displays
+`f(u_left)-f(u_right)`. The raw Rankine-Hugoniot convention
+`f(u_right)-f(u_left)` is also saved in `plot_data.npz`.

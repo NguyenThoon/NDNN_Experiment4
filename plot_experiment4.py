@@ -245,8 +245,15 @@ def main():
     u = evaluate_solution_grid(params, x, t, n1, n2)
 
     u1_left, u1_right, u2_left, u2_right = evaluate_line_values(params, t, n1, n2)
-    jump1 = flux_np(u1_right) - flux_np(u1_left)
-    jump2 = flux_np(u2_right) - flux_np(u2_left)
+    raw_jump1 = flux_np(u1_right) - flux_np(u1_left)
+    raw_jump2 = flux_np(u2_right) - flux_np(u2_left)
+
+    # The paper's Figure 8 plots the flux jump with the opposite visual sign
+    # from the right-minus-left convention used in the RH residual. Use
+    # left-minus-right for the displayed figure so the generated-shock jump at
+    # n1 rises upward, while preserving the raw convention in plot_data.npz.
+    jump1 = -raw_jump1
+    jump2 = -raw_jump2
 
     np.savez(
         os.path.join(outdir, "plot_data.npz"),
@@ -259,6 +266,9 @@ def main():
         u_final=u[-1],
         jump1=jump1,
         jump2=jump2,
+        raw_jump1_right_minus_left=raw_jump1,
+        raw_jump2_right_minus_left=raw_jump2,
+        plotted_jump_convention="left_minus_right_flux",
     )
 
     loss_df = pd.read_csv(os.path.join(indir, "loss_history.csv"))
