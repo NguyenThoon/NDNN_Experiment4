@@ -45,7 +45,7 @@ EOF
 RUN_DIR="outputs/experiment4/${SLURM_JOB_ID}"
 mkdir -p "$RUN_DIR"
 
-python experiment4.py \
+python ndnn_experiment4.py \
     --epochs 50000 \
     --n-pde 900 \
     --n-rh 900 \

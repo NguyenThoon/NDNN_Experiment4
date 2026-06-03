@@ -1,8 +1,7 @@
 """Experiment 4: NDNN shock generation for inviscid Burgers' equation.
 
-This implements the three-subdomain/two-discontinuity-line NDNN setup from
-Lorin & Novruzi, "Non-diffusive neural network method for hyperbolic
-conservation laws", Experiment 4.
+Training script for the three-subdomain, two-line setup in Lorin & Novruzi's
+Experiment 4.
 """
 
 import argparse
@@ -124,7 +123,7 @@ def transform_3(n2, s):
 
 
 def pde_residual(net_params, x, t):
-    # Burgers residual: d_t N + d_x (N^2/2) = d_t N + N d_x N.
+    # Burgers residual in physical coordinates.
     dt_u = jax.grad(lambda tau: solution_net(net_params, x, tau))(t)
     dx_flux = jax.grad(lambda y: flux(solution_net(net_params, y, t)))(x)
     return dt_u + dx_flux

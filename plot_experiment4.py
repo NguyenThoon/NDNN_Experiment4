@@ -1,4 +1,4 @@
-"""Plot Experiment 4 outputs in the style of Lorin & Novruzi Figures 7 and 8."""
+"""Make the Experiment 4 comparison plots after training."""
 
 import argparse
 import json
@@ -248,10 +248,8 @@ def main():
     raw_jump1 = flux_np(u1_right) - flux_np(u1_left)
     raw_jump2 = flux_np(u2_right) - flux_np(u2_left)
 
-    # The paper's Figure 8 plots the flux jump with the opposite visual sign
-    # from the right-minus-left convention used in the RH residual. Use
-    # left-minus-right for the displayed figure so the generated-shock jump at
-    # n1 rises upward, while preserving the raw convention in plot_data.npz.
+    # Figure 8 uses the opposite visual sign from the RH residual convention.
+    # Save both so the plot matches the paper and the raw values are still there.
     jump1 = -raw_jump1
     jump2 = -raw_jump2
 
