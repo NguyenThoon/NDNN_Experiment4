@@ -248,8 +248,6 @@ def main():
     raw_jump1 = flux_np(u1_right) - flux_np(u1_left)
     raw_jump2 = flux_np(u2_right) - flux_np(u2_left)
 
-    # Figure 8 uses the opposite visual sign from the RH residual convention.
-    # Save both so the plot matches the paper and the raw values are still there.
     jump1 = -raw_jump1
     jump2 = -raw_jump2
 

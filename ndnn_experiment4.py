@@ -12,6 +12,7 @@ from typing import Dict, List, Tuple
 
 import jax
 
+# Use double precision for better numerical stability in PDE training.
 jax.config.update("jax_enable_x64", True)
 
 import jax.numpy as jnp
@@ -19,6 +20,7 @@ import numpy as np
 import optax
 
 
+# Spatial domain boundaries and initial line positions for the shock geometry.
 A = -1.0
 B = 2.0
 N1_0 = 0.5
@@ -30,15 +32,18 @@ ModelParams = Dict[str, Params]
 
 
 def flux(u):
+    """Flux function for inviscid Burgers' equation."""
     return 0.5 * u**2
 
 
 def u0(x):
+    """Initial condition: smooth profile left of x=1.5, constant right of x=1.5."""
     smooth = 0.75 - jnp.tanh(2.0 * x)
     return jnp.where(x < 1.5, smooth, -0.5)
 
 
 def init_mlp_params(key, layer_sizes):
+    """Initialize MLP weights and biases with Glorot uniform scaling."""
     params = []
     keys = jax.random.split(key, len(layer_sizes) - 1)
     for subkey, in_dim, out_dim in zip(keys, layer_sizes[:-1], layer_sizes[1:]):
@@ -50,6 +55,7 @@ def init_mlp_params(key, layer_sizes):
 
 
 def mlp_apply(params, inputs):
+    """Run the MLP forward pass with tanh activations in hidden layers."""
     z = inputs
     for w, b in params[:-1]:
         z = jnp.tanh(z @ w + b)
@@ -58,22 +64,27 @@ def mlp_apply(params, inputs):
 
 
 def solution_net(params, x, t):
+    """Evaluate a solution network at a point (x,t)."""
     return mlp_apply(params, jnp.stack([x, t])).squeeze()
 
 
 def raw_line_net(params, t):
+    """Evaluate a line parametrization network at time t."""
     return mlp_apply(params, jnp.array([t])).squeeze()
 
 
 def line_position(params, x0, t):
+    """Compute the moving line location as x0 + t * f(t)."""
     return x0 + t * raw_line_net(params, t)
 
 
 def make_layer_sizes(input_dim, hidden_layers, neurons, output_dim=1):
+    """Build a list of layer sizes for the MLP constructor."""
     return [input_dim] + [neurons] * hidden_layers + [output_dim]
 
 
 def init_params(seed, hidden_layers, neurons):
+    """Initialize all neural networks for the three regions and two lines."""
     keys = jax.random.split(jax.random.PRNGKey(seed), 5)
     sol_sizes = make_layer_sizes(2, hidden_layers, neurons)
     line_sizes = make_layer_sizes(1, hidden_layers, neurons)
@@ -87,6 +98,7 @@ def init_params(seed, hidden_layers, neurons):
 
 
 def make_training_points(seed, t_final, n_pde, n_rh, n_ic):
+    """Generate random training points for PDE residuals, shock conditions, and ICs."""
     key = jax.random.PRNGKey(seed)
     key_pde, key_rh, key_ic = jax.random.split(key, 3)
 
@@ -103,44 +115,52 @@ def make_training_points(seed, t_final, n_pde, n_rh, n_ic):
 
 
 def line1(params, t):
+    """Evaluate the first moving line n1(t)."""
     return line_position(params["n1"], N1_0, t)
 
 
 def line2(params, t):
+    """Evaluate the second moving line n2(t)."""
     return line_position(params["n2"], N2_0, t)
 
 
 def transform_1(n1, s):
+    """Map the unit interval s to the first spatial subdomain [A, n1]."""
     return (n1 - A) * s + A
 
 
 def transform_2(n1, n2, s):
+    """Map the unit interval s to the middle subdomain [n1, n2]."""
     return (n2 - n1) * s + n1
 
 
 def transform_3(n2, s):
+    """Map the unit interval s to the third subdomain [n2, B]."""
     return (B - n2) * s + n2
 
 
 def pde_residual(net_params, x, t):
-    # Burgers residual in physical coordinates.
+    """Compute the Burgers residual dt u + dx (u^2 / 2)."""
     dt_u = jax.grad(lambda tau: solution_net(net_params, x, tau))(t)
     dx_flux = jax.grad(lambda y: flux(solution_net(net_params, y, t)))(x)
     return dt_u + dx_flux
 
 
 def losses(params, data, weights):
+    """Assemble the total loss from PDE, Rankine-Hugoniot, and initial-condition terms."""
     pde_s = data["pde_s"]
     pde_t = data["pde_t"]
     rh_t = data["rh_t"]
     ic_s = data["ic_s"]
 
+    # Evaluate interface positions at PDE sample times.
     n1_pde = jax.vmap(lambda tt: line1(params, tt))(pde_t)
     n2_pde = jax.vmap(lambda tt: line2(params, tt))(pde_t)
     x1 = transform_1(n1_pde, pde_s)
     x2 = transform_2(n1_pde, n2_pde, pde_s)
     x3 = transform_3(n2_pde, pde_s)
 
+    # PDE residuals on the three moving subdomains.
     r1 = jax.vmap(lambda x, t: pde_residual(params["N1"], x, t))(x1, pde_t)
     r2 = jax.vmap(lambda x, t: pde_residual(params["N2"], x, t))(x2, pde_t)
     r3 = jax.vmap(lambda x, t: pde_residual(params["N3"], x, t))(x3, pde_t)
@@ -149,6 +169,7 @@ def losses(params, data, weights):
     loss_pde_3 = jnp.mean(r3**2)
     loss_pde = loss_pde_1 + loss_pde_2 + loss_pde_3
 
+    # Rankine-Hugoniot losses across the two moving lines.
     def rh1_residual(t):
         x = line1(params, t)
         speed = jax.grad(lambda tau: line1(params, tau))(t)
@@ -169,6 +190,7 @@ def losses(params, data, weights):
     loss_rh_2 = jnp.mean(rh2**2)
     loss_rh = loss_rh_1 + loss_rh_2
 
+    # Initial condition residuals at t=0 for each subdomain.
     x10 = transform_1(N1_0, ic_s)
     x20 = transform_2(N1_0, N2_0, ic_s)
     x30 = transform_3(N2_0, ic_s)
@@ -203,6 +225,7 @@ def losses(params, data, weights):
 
 
 def make_train_step(optimizer, weights):
+    """Build a JIT-compiled training step for a single optimization update."""
     @jax.jit
     def train_step(params, opt_state, data):
         (loss_value, parts), grads = jax.value_and_grad(losses, has_aux=True)(
@@ -216,6 +239,7 @@ def make_train_step(optimizer, weights):
 
 
 def flatten_params(params):
+    """Convert JAX model parameters into NumPy arrays for saving."""
     flat = {}
     for name, layers in params.items():
         for i, (w, b) in enumerate(layers):
@@ -225,6 +249,7 @@ def flatten_params(params):
 
 
 def save_loss_history(path, history):
+    """Write the collected training loss history to a CSV file."""
     fieldnames = [
         "epoch",
         "loss",
@@ -247,6 +272,7 @@ def save_loss_history(path, history):
 
 
 def evaluate_lines(params, t_values):
+    """Compute the learned line positions n1(t) and n2(t) on a time grid."""
     t_jax = jnp.asarray(t_values)
     n1_values = jax.vmap(lambda tt: line1(params, tt))(t_jax)
     n2_values = jax.vmap(lambda tt: line2(params, tt))(t_jax)
@@ -254,6 +280,7 @@ def evaluate_lines(params, t_values):
 
 
 def diagnostics(params, t_final):
+    """Return a short summary of line locations at beginning, middle, and end times."""
     t_values = np.array([0.0, 0.5 * t_final, t_final])
     n1_values, n2_values = evaluate_lines(params, t_values)
     return ", ".join(
@@ -263,6 +290,7 @@ def diagnostics(params, t_final):
 
 
 def parse_args():
+    """Parse command-line arguments for the experiment run."""
     parser = argparse.ArgumentParser(description="NDNN Experiment 4 shock generation")
     parser.add_argument("--epochs", type=int, default=50000)
     parser.add_argument("--n-pde", type=int, default=900)
@@ -282,6 +310,7 @@ def parse_args():
 
 
 def main():
+    """Run the full Experiment 4 training and save outputs."""
     args = parse_args()
     os.makedirs(args.outdir, exist_ok=True)
 
